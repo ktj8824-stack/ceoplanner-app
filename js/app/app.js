@@ -88,6 +88,7 @@ const App = {
     root.innerHTML = demo + { home: () => this.home(), chat: () => this.chat(), sos: () => this.sos(), me: () => this.me() }[this.tab]();
     this.bind(root);
     this.updateChatDot();
+    if (this.tab === 'home' && this.view === 'calendar') this.calAfter();
   },
 
   /** 아이폰 앱: 기간이 끝났을 때 — 요금 · 결제 버튼 · 바깥 결제 안내 없이 한 줄만 (앱스토어 3.1.1) */
@@ -404,17 +405,104 @@ const App = {
       <button class="fold" data-fold>접기</button></article>`;
   },
 
+  /* ── 캘린더: 로드플래너 캘린더와 같은 틀 (2026-11-29)
+     맨 위 '2026년 11월' · 오늘 · ◀ ▶ → 한 달 달력(날짜마다 일정 종류 색 점)
+     날짜를 누르면 그 주 바로 아래에 그날 일정이 펼쳐지고, 그 주가 화면 맨 위로 올라와요 (스크롤 안 해도 보이게)
+     대표용 표시: 확인 대기 있는 날 주황 점 · 일정 겹치는 날 빨간 줄 · 개인 일정 자물쇠 */
+  CAL_COLORS: { meeting: '#2A3D5C', external: '#A7864B', dinner: '#2E7D5B', golf: '#6F8F22', trip: '#2F6FB0', event: '#0E7C86', personal: '#5B54B8' },
+  CAL_LEGEND: [['meeting', '회의'], ['external', '미팅'], ['dinner', '식사'], ['golf', '골프'], ['trip', '출장'], ['personal', '개인']],
+  calSel: null, calY: null, calM: null, calScroll: null,
+  calColor(s) { return this.CAL_COLORS[s.category] || this.CAL_COLORS.external; },
+  calLive(ymd) { return Store.byDate(ymd).filter(s => s.status !== 'cancelled'); },
+  calYmd(y, m, d) { return `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`; },
+  /** 달력을 처음 열 때: 보고 있던 날(this.day)이 있는 달 · 그날 선택 */
+  calOpen() {
+    this.calSel = this.day || U.today();
+    const d = U.at(this.calSel, '00:00');
+    this.calY = d.getFullYear(); this.calM = d.getMonth();
+  },
+  /** 달 넘기기: 이번 달이면 오늘, 아니면 그달 1일을 골라 둠 (고른 날 일정이 늘 달력 안에 펼쳐지게) */
+  calShift(n) {
+    const d = new Date(this.calY, this.calM + n, 1);
+    this.calY = d.getFullYear(); this.calM = d.getMonth();
+    const today = U.today();
+    this.calSel = today.slice(0, 7) === this.calYmd(this.calY, this.calM, 1).slice(0, 7) ? today : this.calYmd(this.calY, this.calM, 1);
+  },
+  /** 그리고 난 뒤 스크롤: 'head' = 달력 맨 위, 'sel' = 고른 날이 있는 주 */
+  calAfter() {
+    const what = this.calScroll; this.calScroll = null;
+    if (!what) return;
+    const el = document.querySelector(what === 'sel' ? '.cv-wk.has-sel' : '.cv');
+    if (el) el.scrollIntoView({ block: 'start', behavior: what === 'sel' ? 'smooth' : 'auto' });
+  },
+
+  calCell(ymd, d, wd, today, all) {
+    const list = this.calLive(ymd);
+    const wait = list.some(s => !s.ackAt && s.visibility !== 'private' && s.status !== 'done' && ymd >= today);
+    const clash = list.length > 1 && Backtime.conflictsOn(all, ymd).length > 0;
+    const dots = list.slice(0, 3).map(s => `<i style="background:${this.calColor(s)}"></i>`).join('') + (list.length > 3 ? '<b>+</b>' : '');
+    const cls = ['cv-cell', ymd === this.calSel ? 'sel' : '', ymd === today ? 'today' : '', wd === 0 ? 'sun' : wd === 6 ? 'sat' : '', ymd < today ? 'past' : '', clash ? 'clash' : ''].filter(Boolean).join(' ');
+    const [, mm] = ymd.split('-').map(Number);
+    const say = [`${mm}월 ${d}일`, list.length ? `일정 ${list.length}건` : '', wait ? '확인 대기 있음' : '', clash ? '시간 겹침' : ''].filter(Boolean).join(', ');
+    return `<button type="button" class="${cls}" data-cal-sel="${ymd}" aria-pressed="${ymd === this.calSel}" aria-label="${say}">
+      <span class="cv-n">${d}${wait ? '<em class="cv-wait" aria-hidden="true"></em>' : ''}</span><span class="cv-dots">${dots}</span></button>`;
+  },
+
+  /** 고른 날 일정 — 그 주 바로 아래에 펼쳐지는 칸 */
+  calDay(sel, today, all) {
+    const selList = this.calLive(sel);
+    const rows = selList.map(s => {
+      const priv = s.visibility === 'private';
+      const sub = [s.end ? `${s.end}까지` : '', s.location ? U.esc(s.location) : ''].filter(Boolean).join(' · ');
+      const tag = priv ? '<span class="cv-tag priv">비서에겐 \'바쁨\'</span>'
+        : s.status === 'done' || sel < today ? '<span class="cv-tag done">끝남</span>'
+        : s.ackAt ? `<span class="cv-tag ok">${Icon.svg('check', 12)} 확인함</span>` : '<span class="cv-tag wait">확인 대기</span>';
+      return `<button type="button" class="cv-row" data-cal-open="${s.id}" data-date="${sel}">
+        <span class="cv-t">${s.start}</span><span class="cv-bar" style="background:${this.calColor(s)}"></span>
+        <span class="cv-body"><b>${priv ? Icon.svg('lock', 13) + ' ' : ''}${U.esc(s.title)}</b><small>${sub}</small></span>${tag}</button>`;
+    }).join('');
+    const selClash = selList.length > 1 ? Backtime.conflictsOn(all, sel).length : 0;
+    return `<section class="cv-list" aria-live="polite">
+        <div class="cv-list-h"><b>${sel === today ? '오늘' : this.dateTitle(sel)}</b><span>${selList.length ? `일정 ${selList.length}건` : ''}</span></div>
+        ${selClash ? `<p class="cv-clash">${Icon.svg('alert', 14)} 이 날 시간이 겹치는 일정이 있어요</p>` : ''}
+        ${rows || '<div class="cv-empty">이 날은 일정이 없어요</div>'}
+        ${selList.length ? `<button type="button" class="cv-go" data-pick="${sel}">이 날 동선 · 출발 시간 보기</button>` : ''}
+      </section>`;
+  },
+
   calendar() {
-    let html = `<div class="list-head"><button class="link" data-view="timeline">${Icon.svg('left', 16)} 오늘 일정</button><h2>앞으로 3주</h2><span></span></div><section class="sheet">`;
-    for (let i = 0; i < 21; i++) {
-      const ymd = U.addDays(U.today(), i);
-      const d = U.at(ymd, '00:00');
-      const list = Store.byDate(ymd).filter(s => s.status !== 'cancelled');
-      const items = list.map(s => `<span class="${s.visibility === 'private' ? 'lock' : ''}"><i>${s.start}</i>${U.esc(s.title)}</span>`).join('') || '<span class="none">일정 없음</span>';
-      html += `<button class="cal-row ${i === 0 ? 'today' : ''}" data-pick="${ymd}">
-        <span class="d"><b>${d.getDate()}</b><small>${U.WEEK[d.getDay()]}</small></span><span class="items">${items}</span></button>`;
+    if (this.calY === null || !this.calSel) this.calOpen();
+    const y = this.calY, m = this.calM, today = U.today();
+    const lead = new Date(y, m, 1).getDay();            // 일요일 시작
+    const days = new Date(y, m + 1, 0).getDate();
+    const all = Store.list();
+    // 한 주(7칸)씩 묶어서, 고른 날이 있는 주 바로 아래에 그날 일정을 끼워 넣어요
+    const slots = [...Array(lead).fill(null), ...Array.from({ length: days }, (_, i) => i + 1)];
+    while (slots.length % 7) slots.push(null);
+    let weeks = '';
+    for (let w = 0; w < slots.length; w += 7) {
+      const wk = slots.slice(w, w + 7);
+      const hasSel = wk.some(d => d && this.calYmd(y, m, d) === this.calSel);
+      const cells = wk.map((d, i) => d ? this.calCell(this.calYmd(y, m, d), d, i, today, all) : '<span class="cv-cell blank" aria-hidden="true"></span>').join('');
+      weeks += `<div class="cv-wk ${hasSel ? 'has-sel' : ''}">${cells}</div>${hasSel ? this.calDay(this.calSel, today, all) : ''}`;
     }
-    return html + '</section>';
+
+    return `<div class="cv">
+      <div class="cv-head">
+        <h2>${y}년 ${m + 1}월</h2>
+        <span class="cv-arrows">
+          <button type="button" class="cv-today" data-cal-today>오늘</button>
+          <button type="button" data-cal-shift="-1" aria-label="이전 달">${Icon.svg('left', 18)}</button>
+          <button type="button" data-cal-shift="1" aria-label="다음 달">${Icon.svg('chevron', 18)}</button>
+        </span>
+      </div>
+      <div class="cv-month">
+        <div class="cv-week" aria-hidden="true"><span class="sun">일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span class="sat">토</span></div>
+        ${weeks}
+      </div>
+      <div class="cv-legend" aria-hidden="true">${this.CAL_LEGEND.map(([k, t]) => `<span><i style="background:${this.CAL_COLORS[k]}"></i>${t}</span>`).join('')}<span><em class="cv-wait"></em>확인 대기</span></div>
+      <button type="button" class="cv-back" data-view="timeline">${Icon.svg('list', 15)} 오늘 일정으로 돌아가기</button>
+    </div>`;
   },
 
   // ───────── 비서톡 ─────────
@@ -792,7 +880,12 @@ const App = {
   bind(root) {
     const on = (sel, fn) => root.querySelectorAll(sel).forEach(el => el.addEventListener('click', e => { e.stopPropagation(); fn(el, e); }));
     const safe = fn => async (...a) => { try { await fn(...a); } catch (err) { U.toast('처리하지 못했어요: ' + (err.message || err)); } };
-    on('[data-view]', el => { this.view = el.dataset.view; this.render(); });
+    on('[data-view]', el => { this.view = el.dataset.view; if (this.view === 'calendar') { this.calOpen(); this.calScroll = 'head'; } this.render(); });
+    // 캘린더: 날짜 고르기 · 오늘 · 달 넘기기 · 일정 누르면 그날 시간선에서 그 일정 펼침
+    on('[data-cal-sel]', el => { this.calSel = el.dataset.calSel; this.calScroll = 'sel'; this.render(); });
+    on('[data-cal-today]', () => { this.day = U.today(); this.calOpen(); this.calScroll = 'sel'; this.render(); });
+    on('[data-cal-shift]', el => { this.calShift(Number(el.dataset.calShift)); this.calScroll = 'head'; this.render(); });
+    on('[data-cal-open]', el => { this.day = el.dataset.date; this.openId = el.dataset.calOpen; this.view = 'timeline'; this.render(); });
     on('[data-today]', () => { this.day = U.today(); this.openId = null; this.render(); });
     on('[data-pick]', el => { this.day = el.dataset.pick; this.view = 'timeline'; this.openId = null; this.render(); });
     on('[data-open]', el => { this.openId = el.dataset.open; this.render(); });

@@ -356,7 +356,14 @@ const Store = {
     this.needsLogin = false; this.loginError = null;
     this._emit();
   },
-  async signOut() { if (this.client) await this.client.auth.signOut(); location.reload(); },
+  async signOut() {
+    if (this.client) await this.client.auth.signOut();
+    // 앱 묶음에서 비서 · 기사 화면을 나가면 첫 화면(대표 앱 시작 화면)으로 — 다음 사람이 누구든 로그인할 수 있게
+    const home = (window.CEOP_CONFIG || {}).APP_BUNDLE && this.role !== 'ceo' ? this.pageFor('ceo') : null;
+    if (home) location.replace(home); else location.reload();
+  },
+  /** 역할별 화면 주소 (이 묶음 안에 없으면 null) */
+  pageFor(role) { const p = ((window.CEOP_CONFIG || {}).PAGES || {})[role]; return p || null; },
 
   async _afterLogin(user) {
     this.user = user;
@@ -365,6 +372,9 @@ const Store = {
     if (me.error) throw me.error;
     if (!me.data) throw new Error('CEO플래너 계정이 아니에요. 회사에서 받은 아이디로 로그인해 주세요.');
     if (me.data.role !== this.role) {
+      // 이 묶음 안에 그 역할 화면이 있으면 바로 넘어가요 (로그인은 그대로 유지) — 예: 아이폰 앱에 기사님이 로그인 → 배차표
+      const go = this.pageFor(me.data.role);
+      if (go) { location.replace(go); await new Promise(() => {}); }
       const where = { ceo: '대표 앱', secretary: '비서 웹', driver: '기사님 배차표' }[me.data.role];
       throw new Error(`이 아이디는 ${where}용이에요.`);
     }

@@ -23,5 +23,9 @@
     APP_URL: isDev ? './index.html' : APP,
     SECRETARY_URL: isDev ? DEV_SECRETARY : WEB,
     DRIVER_URL: isDev ? DEV_DRIVER : APP + 'driver.html',   // 배차 문자에 넣는 기사님 화면 주소
+    // 로그인한 아이디의 역할(대표 · 비서 · 기사)에 맞는 화면 — 이 묶음 안에 있는 화면이면 로그인하자마자 그리로 넘어가요
+    // (아이폰 앱 하나로 대표 · 비서 · 기사님이 다 들어와요. 비서 웹 분리본은 tools/package_split.cjs 가 바꿔 씀)
+    PAGES: { ceo: './index.html', secretary: './secretary.html', driver: './driver.html' },
+    APP_BUNDLE: true,   // 대표 앱 묶음(아이폰 앱 · ceoplanner-app)이면 true — 비서 화면을 폰용으로 간단하게
   });
 })();
