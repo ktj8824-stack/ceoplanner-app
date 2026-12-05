@@ -692,6 +692,14 @@ const Sec = {
     let originTouched = !!(this.edit && this.edit.id);
     f.elements.origin && f.elements.origin.addEventListener('input', e => { originTouched = true; e.target.dataset.touched = '1'; });
     const reOrigin = e => { if (!originTouched && f.elements.origin && ['date', 'start'].includes(e.target.name)) f.elements.origin.value = this.originFor(f.elements.date.value, f.elements.start.value, this.edit && this.edit.id); };
+    // 새 일정에서 이동수단을 직접 안 골랐으면, 날짜·시각이 바뀔 때 출장지 현지 일정은 택시 · 아니면 기사 차량 (12/05)
+    let modeTouched = !!(this.edit && this.edit.id);
+    f.elements.mode && f.elements.mode.addEventListener('change', e => { if (e.isTrusted) modeTouched = true; });
+    f.addEventListener('change', e => {
+      if (modeTouched || !f.elements.mode || !['date', 'start'].includes(e.target.name) || !['driver', 'taxi'].includes(f.elements.mode.value)) return;
+      const m = this.localMode(f.elements.date.value, f.elements.start.value);
+      if (m !== f.elements.mode.value) { f.elements.mode.value = m; f.elements.mode.dispatchEvent(new Event('change', { bubbles: true })); }
+    });
     f.addEventListener('change', reOrigin);
     f.elements.pickupBag && f.elements.pickupBag.addEventListener('input', e => { delete e.target.dataset.auto; });
     f.elements.accessMode && f.elements.accessMode.addEventListener('change', e => { if (e.isTrusted) delete e.target.dataset.auto; });
@@ -749,6 +757,15 @@ const Sec = {
     return m(start) - m(prev.end || prev.start);
   },
 
+  /** 이 시각에 대표님이 출장지에 있나 — 그날 기차·비행기 일정 중 이 시각 전에 떠난 것이 홀수 개(가는 편만 탐)면 출장 중 (12/05, 12/04 점검)
+   *  출장지 현지 일정은 서울 기사님 배차표에 뜨지 않게 기본 이동수단을 '택시'로 */
+  awayOnTrip(d, start, exceptId) {
+    const trips = Store.byDate(d).filter(x => !x.masked && x.status !== 'cancelled' && x.id !== exceptId && (Backtime.MODES[x.mode] || {}).trip)
+      .map(x => (x.trip && x.trip.departTime) || x.start).filter(t => t && t <= start);
+    return trips.length % 2 === 1;
+  },
+  localMode(d, start, exceptId) { return this.awayOnTrip(d, start, exceptId) ? 'taxi' : 'driver'; },
+
   /** 새 일정 기본값 */
   blank(date) {
     let d = date || U.today(), start = '10:00';
@@ -758,7 +775,7 @@ const Sec = {
       if (h >= 22) d = U.addDays(d, 1); else if (h > 10) start = `${U.pad(h)}:00`;
     }
     const end = U.hm(U.addMin(U.at(d, start), 60));
-    return { title: '', category: 'external', date: d, start, end, location: '', origin: this.originFor(d, start), mode: 'driver', travelMin: 30, bufferMin: 10, briefing: {}, trip: null, visibility: 'normal' };
+    return { title: '', category: 'external', date: d, start, end, location: '', origin: this.originFor(d, start), mode: this.localMode(d, start), travelMin: 30, bufferMin: 10, briefing: {}, trip: null, visibility: 'normal' };
   },
 
   fromForm(f) {

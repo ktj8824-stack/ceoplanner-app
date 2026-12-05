@@ -95,7 +95,7 @@
       const arriveBy = U.addMin(startAt, -cat.arriveEarlyMin);
       const items = [];
       const pickupOnly = this.isPickupOnly(s);
-      let leaveAt, warn = '', pickup = null, freeAt = null, lateMin = 0;
+      let leaveAt, warn = '', pickup = null, freeAt = null, lateMin = 0, reachAt = null, lateWhy = '';
 
       if (mode === 'none') {
         leaveAt = arriveBy;
@@ -124,6 +124,8 @@
             items.push({ at: ready, kind: 'pickup', icon: '🚘', title: `기사님 마중 대기${spot ? ` · ${spot}` : ''}`, detail: `도착 ${U.hm(tripArr)} + 짐 찾기 ${bagMin}분` });
           }
           const reach = U.addMin(ready, Number(s.travelMin || 0));
+          reachAt = reach;
+          lateWhy = `${U.hm(tripArr)} 도착${ready > tripArr ? ` + 짐 ${U.durLabel(U.diffMin(ready, tripArr))}` : ''} + 현장까지 ${U.durLabel(s.travelMin || 0)}`;
           if (reach > endAt) freeAt = reach;   // 도착이 늦어지면 다음 일정은 그 뒤에야 (겹침 경고)
           const late = U.diffMin(reach, arriveBy);
           lateMin = Math.max(0, late);
@@ -159,13 +161,16 @@
       if (pickupOnly && mode !== 'none') {
         items.push({ at: arriveBy, kind: 'drive', icon: '📍', title: `${s.location} 도착 · 마중 대기`, detail: `시작 ${cat.arriveEarlyMin}분 전` });
       } else if (mode !== 'none') {
-        items.push({ at: arriveBy, kind: 'arrive', icon: '📍', title: cat.arriveLabel || `${s.location || '현장'} 도착`, detail: `시작 ${cat.arriveEarlyMin}분 전` });
+        // 12/05 (12/04 점검 C23): 기차·비행기 도착 + 현장 이동이 시작 전 도착 시각보다 늦으면 실제 도착 시각과 늦는 분을 보여 줌
+        const lateArr = reachAt && reachAt > arriveBy;
+        items.push({ at: lateArr ? reachAt : arriveBy, kind: 'arrive', icon: '📍', title: cat.arriveLabel || `${s.location || '현장'} 도착`,
+          detail: lateArr ? `${lateMin}분 늦어요 · ${lateWhy}` : `시작 ${cat.arriveEarlyMin}분 전`, late: lateArr ? lateMin : 0 });
       }
       items.push({ at: startAt, kind: 'start', icon: cat.emoji, title: `${s.title || cat.label} 시작`, detail: s.location || '' });
       if (s.end && s.end !== s.start) items.push({ at: endAt, kind: 'end', icon: '✅', title: '종료', detail: '' });
 
       items.sort((a, b) => a.at - b.at);
-      return { arriveBy, leaveAt, driverCallAt, wakeAt, startAt, endAt, items, warn, pickup, pickupOnly, freeAt: freeAt || endAt, lateMin, departAbroad: this.departAbroad(s) };
+      return { arriveBy, leaveAt, driverCallAt, wakeAt, startAt, endAt, items, warn, pickup, pickupOnly, freeAt: freeAt || endAt, lateMin, lateWhy, departAbroad: this.departAbroad(s) };
     },
 
     /** 하루 일정 전체 역산 — 기상은 그날 첫 일정에만 붙여요.

@@ -590,3 +590,4 @@ body.guide-open .ai-fab{display:none}
 .vc-yes { flex: 2; background: var(--brass); color: var(--navy); }
 .cv-head { padding-left: 4px; }
 .cv-back { margin-top: 10px; min-height: 44px; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 14px; font-weight: 600; color: var(--slate); }
+.drv-line.trip-late .na { margin-left: auto; flex: none; padding: 6px 10px; font-size: 13px; }

@@ -292,6 +292,7 @@ const Store = {
   async deleteMe() {
     if (this.mode !== 'supabase') throw new Error('데모에서는 지울 계정이 없어요. 실제 계정에서는 여기서 바로 탈퇴할 수 있어요.');
     const r = await this._account({ action: 'delete_self', confirm: '탈퇴' });
+    this.clearNativeAlarms();
     try { await this.client.auth.signOut(); } catch { /* 계정이 이미 없음 */ }
     try { Object.keys(localStorage).filter(k => /^(ceo|CEOP)_/i.test(k)).forEach(k => localStorage.removeItem(k)); } catch { /* */ }
     return r;
@@ -356,7 +357,15 @@ const Store = {
     this.needsLogin = false; this.loginError = null;
     this._emit();
   },
+  /** 폰에 예약해 둔 기상·출발 알림을 모두 지움 — 같은 앱에 다른 사람(비서·기사)이 로그인해도 앞 계정 알림이 안 울리게 (12/05, 12/04 점검) */
+  clearNativeAlarms() {
+    try {
+      if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.ceoAlarms) window.webkit.messageHandlers.ceoAlarms.postMessage('[]');
+      else if (window.CEOAndroid && window.CEOAndroid.setAlarms) window.CEOAndroid.setAlarms('[]');
+    } catch (e) { /* 웹에서는 할 것 없음 */ }
+  },
   async signOut() {
+    this.clearNativeAlarms();
     if (this.client) await this.client.auth.signOut();
     // 앱 묶음에서 비서 · 기사 화면을 나가면 첫 화면(대표 앱 시작 화면)으로 — 다음 사람이 누구든 로그인할 수 있게
     const home = (window.CEOP_CONFIG || {}).APP_BUNDLE && this.role !== 'ceo' ? this.pageFor('ceo') : null;
