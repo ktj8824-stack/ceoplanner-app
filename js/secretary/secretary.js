@@ -142,7 +142,7 @@ const Sec = {
     if (!s.active) { lock.innerHTML = Plan.lockHtml(); Plan.bindLock(lock); }
     const bar = document.getElementById('planbar');
     const soon = s.active && s.plan !== 'free' && ((s.plan === 'trial' && s.daysLeft <= 3) || (s.plan !== 'trial' && s.daysLeft <= 5));
-    bar.innerHTML = soon ? `<div class="plan-bar">${Icon.svg('bell', 18)}<span>${s.plan === 'trial' ? `무료 체험이 <b>${s.daysLeft}일</b> 남았어요.` : `이용 기간이 <b>${s.daysLeft}일</b> 남았어요 (${Plan.untilText(s.until)}까지).`} 끊기지 않게 미리 결제해 주세요.</span>
+    bar.innerHTML = soon && !U.storeApp() ? `<div class="plan-bar">${Icon.svg('bell', 18)}<span>${s.plan === 'trial' ? `무료 체험이 <b>${s.daysLeft}일</b> 남았어요.` : `이용 기간이 <b>${s.daysLeft}일</b> 남았어요 (${Plan.untilText(s.until)}까지).`} 끊기지 않게 미리 결제해 주세요.</span>
       <a class="btn sm primary" href="${U.esc(Plan.payUrl())}">결제하기</a></div>` : '';
   },
 
@@ -167,7 +167,7 @@ const Sec = {
         ${(() => { const c = Store.company() || {}; const np = c.nextPlan || (c.nextExtraExecs != null ? c.plan : null);
           return s.active && s.plan !== 'trial' && np ? `<p class="small" style="margin:0; background:var(--brass-soft); border-radius:10px; padding:8px 12px;">${Plan.md(s.until)}부터 ${U.esc(Plan.NAMES[np])}${(c.nextExtraExecs ?? c.extraExecs) ? ` + 임원 ${c.nextExtraExecs ?? c.extraExecs}명` : ''}(으)로 바뀌어요 (예약됨)</p>` : ''; })()}
         <div class="ac-foot"><span class="small muted">${s.active && s.plan !== 'trial' ? '늘리면 남은 날만큼 일할 결제, 줄이면 다음 결제일부터 적용돼요.' : '결제한 날부터 매달 같은 날 자동결제돼요.'}</span>
-          <a class="btn primary" href="${U.esc(Plan.payUrl())}">${s.plan === 'trial' || s.plan === 'expired' ? '결제하기' : '요금제 · 임원 바꾸기'}</a></div>
+          ${U.storeApp() ? '<span class="small muted">결제 · 요금제 변경은 웹(PC)에서 할 수 있어요.</span>' : `<a class="btn primary" href="${U.esc(Plan.payUrl())}">${s.plan === 'trial' || s.plan === 'expired' ? '결제하기' : '요금제 · 임원 바꾸기'}</a>`}</div>
         <div><b class="small">결제 내역</b>
           ${hist.length ? `<ul class="ac-list bill-hist">${hist.map(h => `<li><span class="ac-role">${h.mode === 'live' ? '결제' : h.mode === 'demo' ? '데모' : '테스트'}</span>
             <span class="ac-who"><b>${Plan.NAMES[h.plan]}${h.extraExecs ? ` + 임원 ${h.extraExecs}명` : ''} · ${Plan.won(h.amount)}</b><small>${Plan.untilText(h.approvedAt)} 결제${h.kind === 'prorate' ? ' (일할)' : ''} · ${U.esc(h.method || '')} · ${U.esc(h.orderId || '')}</small></span><span></span></li>`).join('')}</ul>`
@@ -243,7 +243,7 @@ const Sec = {
     const el = document.getElementById('phonefoot'); if (!el) return;
     const p = Store.profile();
     el.innerHTML = `
-      <p>${Icon.svg('info', 16)} <span>${U.esc(p.name || '대표')}님 담당 비서 화면이에요. 계정 관리${U.iosApp() ? '' : ' · 결제'} · 통계는 <b>PC 비서 웹</b>에서 할 수 있어요.</span></p>
+      <p>${Icon.svg('info', 16)} <span>${U.esc(p.name || '대표')}님 담당 비서 화면이에요. 계정 관리${U.storeApp() ? '' : ' · 결제'} · 통계는 <b>PC 비서 웹</b>에서 할 수 있어요.</span></p>
       <a class="btn" href="${U.esc(CEOP_CONFIG.SECRETARY_URL)}" target="_blank">${Icon.svg('file', 16)} PC 비서 웹 주소 열기</a>
       <div class="pf-links">
         ${Store.mode === 'demo' ? `<button type="button" data-exitdemo2>데모 끝내기</button>` : `<button type="button" data-logout>로그아웃</button>`}

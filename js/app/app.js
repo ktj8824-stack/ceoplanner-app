@@ -84,7 +84,7 @@ const App = {
     const root = document.getElementById('root');
     const ps = Plan.state();
     document.getElementById('tabs').hidden = !ps.active;
-    if (!ps.active) { root.innerHTML = demo + `<div class="plan-lock-wrap">${U.iosApp() ? this.lockHtmlIOS() : Plan.lockHtml()}</div>`; Plan.bindLock(root); return; }
+    if (!ps.active) { root.innerHTML = demo + `<div class="plan-lock-wrap">${U.storeApp() ? this.lockHtmlIOS() : Plan.lockHtml()}</div>`; Plan.bindLock(root); return; }
     root.innerHTML = demo + { home: () => this.home(), chat: () => this.chat(), sos: () => this.sos(), me: () => this.me() }[this.tab]();
     this.bind(root);
     this.updateChatDot();
@@ -101,8 +101,8 @@ const App = {
     </div>`;
   },
   /** 아이폰 앱: 요금제 이름 · 한 줄 요약에서 '무료 · 체험' 글자 빼기 (앱스토어 3.1.1, 안드로이드 · 웹은 그대로) */
-  planName(ps) { return U.iosApp() && (ps.plan === 'free' || ps.plan === 'trial') ? '이용 중' : Plan.NAMES[ps.plan]; },
-  planSummary(ps) { return U.iosApp() && (ps.plan === 'free' || ps.plan === 'trial') ? '모든 기능 이용 중 (AI 비서 포함)' : Plan.summary(); },
+  planName(ps) { return U.storeApp() && (ps.plan === 'free' || ps.plan === 'trial') ? '이용 중' : Plan.NAMES[ps.plan]; },
+  planSummary(ps) { return U.storeApp() && (ps.plan === 'free' || ps.plan === 'trial') ? '모든 기능 이용 중 (AI 비서 포함)' : Plan.summary(); },
 
   profile() { return Store.profile(); },
   dayPlan(ymd) { return Backtime.planDay(Store.byDate(ymd).filter(s => s.status !== 'cancelled'), { prepMin: this.profile().prepMin, commuteMin: this.profile().commuteMin }); },
@@ -572,8 +572,8 @@ const App = {
           ${row('data-edit="name"', '이름', p.name || '')}
           ${this.voiceConsentRow()}
           ${sizes}</div></section>
-        <section class="group"><h2>${U.iosApp() ? '이용 상태' : '구독'}</h2><div class="box">
-          ${Plan.isFree() || U.iosApp() ? `<div class="set-row"><span class="l">${U.esc(this.planName(ps))}<small>${U.esc(this.planSummary(ps))}</small></span></div>` : `<a class="set-row" href="${U.esc(Plan.payUrl())}"><span class="l">${U.esc(Plan.NAMES[ps.plan])}<small>${U.esc(Plan.summary())}${Plan.payNote() ? '<br>' + U.esc(Plan.payNote()) : ''}</small></span><span class="v strong">${ps.plan === 'trial' || ps.plan === 'expired' ? '결제' : '연장'}${Icon.svg('chevron', 16)}</span></a>`}</div></section>
+        <section class="group"><h2>${U.storeApp() ? '이용 상태' : '구독'}</h2><div class="box">
+          ${Plan.isFree() || U.storeApp() ? `<div class="set-row"><span class="l">${U.esc(this.planName(ps))}<small>${U.esc(this.planSummary(ps))}</small></span></div>` : `<a class="set-row" href="${U.esc(Plan.payUrl())}"><span class="l">${U.esc(Plan.NAMES[ps.plan])}<small>${U.esc(Plan.summary())}${Plan.payNote() ? '<br>' + U.esc(Plan.payNote()) : ''}</small></span><span class="v strong">${ps.plan === 'trial' || ps.plan === 'expired' ? '결제' : '연장'}${Icon.svg('chevron', 16)}</span></a>`}</div></section>
         ${Store.mode === 'demo' ? '' : `<section class="group"><div class="box"><button type="button" class="set-row logout-row" data-logout>로그아웃</button></div></section>`}
         <p class="me-foot">${Store.mode === 'demo' ? `<button data-reset>데모 데이터 처음으로</button>${Store.forcedDemo ? ' · <button data-exitdemo>데모 끝내기</button>' : ''} · ` : ''}<a href="support.html" target="_blank">도움말 · 문의</a> · <a href="privacy.html" target="_blank">개인정보 처리방침</a> · <a href="terms.html" target="_blank">이용약관</a> · <button data-withdraw>회원 탈퇴</button> · 버전 1.0</p>
       </div>`;
@@ -705,7 +705,7 @@ const App = {
 
   // ───────── AI 비서 (데모: 정해진 말투만 · 서버 연결 후 실제 AI로 교체) ─────────
   openAI() {
-    if (!Plan.can('ai') && U.iosApp()) {
+    if (!Plan.can('ai') && U.storeApp()) {
       // 아이폰 앱: 요금 · 요금제 바꾸기 버튼 없이 안내만 (앱스토어 3.1.1)
       return this.modal(`<div class="ai"><div class="ai-head"><span class="ico">${Icon.svg('mic', 20)}</span><div><h3>AI 비서</h3></div><button class="sq" data-close aria-label="닫기">${Icon.svg('x', 18)}</button></div>
         <p style="margin:4px 0 12px;font-size:1.05em">지금은 AI 비서를 쓸 수 없어요. 담당 비서 또는 관리자에게 문의해 주세요.</p>

@@ -94,6 +94,8 @@ const Plan = {
 
   /** 기간이 끝났을 때 화면 전체를 덮는 안내 (데이터는 그대로) */
   lockHtml() {
+    if (U.storeApp() && typeof App !== 'undefined' && App.lockHtmlIOS) return App.lockHtmlIOS();   // 스토어 앱: 요금 · 결제 버튼 없이
+    if (U.storeApp()) return `<div class="plan-lock card" role="alertdialog" aria-labelledby="lockT"><h2 id="lockT">이용 기간이 끝났어요</h2><p>담당 비서 또는 관리자에게 문의해 주세요.</p><p class="muted small">일정 · 비서톡 기록은 그대로 보관돼 있어요.</p>${Store.mode === 'supabase' ? '<button class="btn quiet" data-logout>로그아웃</button>' : ''}</div>`;
     const can = ['ceo', 'secretary'].includes(Store.role);
     return `<div class="plan-lock card" role="alertdialog" aria-labelledby="lockT">
       <h2 id="lockT">이용 기간이 끝났어요</h2>

@@ -316,7 +316,7 @@ html.embed .top{display:none}
 <script>
 (function () {
   // 아이폰 앱(파일로 열림 · 알림 다리): 비용 질문은 숨김 (앱스토어 3.1.1)
-  try { if (location.protocol === 'file:' || (window.webkit && window.webkit.messageHandlers && (window.webkit.messageHandlers.ceoAlarms || (window.parent !== window && window.parent.webkit && window.parent.webkit.messageHandlers.ceoAlarms)))) { var fc = document.getElementById('faq-cost'); if (fc) fc.remove(); } } catch (x) { }
+  try { if (location.protocol === 'file:' || window.CEOAndroid || (window.parent !== window && window.parent.CEOAndroid) || (window.webkit && window.webkit.messageHandlers && (window.webkit.messageHandlers.ceoAlarms || (window.parent !== window && window.parent.webkit && window.parent.webkit.messageHandlers.ceoAlarms)))) { var fc = document.getElementById('faq-cost'); if (fc) fc.remove(); } } catch (x) { }
   // 앱 화면 위에 띄운 경우: 'CEO플래너 열기'·로고는 가이드를 닫고 앱으로
   var embed = new URLSearchParams(location.search).get('embed') === '1' && window.parent !== window;
   if (embed) {

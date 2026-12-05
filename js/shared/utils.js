@@ -27,6 +27,11 @@ const U = {
   iosApp() {
     try { return location.protocol === 'file:' || !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.ceoAlarms); } catch { return false; }
   },
+  /** 스토어 앱(아이폰 · 안드로이드) 안인지 — 앱 안에서는 요금 · 결제 안내를 보이지 않아요 (앱스토어 3.1.1 · 구글 플레이 결제 정책).
+      결제는 웹에서만. 안드로이드 앱은 window.CEOAndroid 를 넣어 줘요 (MainActivity.kt). */
+  storeApp() {
+    try { return this.iosApp() || !!window.CEOAndroid; } catch { return false; }
+  },
   /** 연결 실패 화면 (대표 앱 · 비서 웹 · 기사님 · 결제 공용) — '다시 시도' 버튼 */
   failBox(err) {
     const msg = (err && err.message) || String(err || '');
