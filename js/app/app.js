@@ -225,8 +225,8 @@ const App = {
   /** 다음 일정까지 단계 — 기사 호출 → 출발 → 도착 → 시작 (움직이지 않는 일정은 시작 → 종료).
    *  그날 첫 일정이라 기상 시각이 있으면 맨 앞에 '기상' */
   steps(s, pl) {
-    const names = { wake: '기상', driver: '기사 호출', leave: '출발', arrive: '도착', start: '시작', end: '종료' };
-    const want = ['wake', ...(s.mode !== 'none' ? ['driver', 'leave', 'arrive', 'start'] : ['start', 'end'])];
+    const names = { wake: '기상', commute: '출발', driver: '기사 호출', leave: '출발', arrive: '도착', start: '시작', end: '종료' };
+    const want = ['wake', ...(s.mode !== 'none' ? ['driver', 'leave', 'arrive', 'start'] : ['commute', 'start', 'end'])];
     const seen = new Set();
     return pl.items.filter(it => want.includes(it.kind) && !seen.has(it.kind) && seen.add(it.kind)).map(it => ({ kind: it.kind, label: names[it.kind], at: it.at }));
   },
@@ -568,7 +568,7 @@ const App = {
         <section class="group"><h2>알림 · 화면</h2><div class="box">
           ${notifRow}
           ${row('data-edit="prep"', '아침 준비 · 출근 시간', `준비 ${U.durLabel(p.prepMin || 60)} · 출근 ${U.durLabel(p.commuteMin || 40)}`)}
-          ${row('data-autonav', '차에 타면 자동 길안내', '', '차와 연결되면 다음 일정 장소로 내비가 켜져요')}
+          ${p.driverName || p.driverPhone ? '' : row('data-autonav', '차에 타면 자동 길안내', '', '차와 연결되면 다음 일정 장소로 내비가 켜져요')}   <!-- 기사님이 운전하면 대표님 화면엔 필요 없어요 (12/05 실사용 점검 E) -->
           ${row('data-edit="name"', '이름', p.name || '')}
           ${this.voiceConsentRow()}
           ${sizes}</div></section>

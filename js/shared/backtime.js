@@ -156,6 +156,8 @@
         const commute = Number(opts.commuteMin || this.DEFAULT_COMMUTE_MIN);
         wakeAt = U.addMin(startAt, -(commute + prep));
         items.unshift({ at: wakeAt, kind: 'wake', icon: '⏰', title: '기상', detail: `준비 ${U.durLabel(prep)} · 출근 ${U.durLabel(commute)}` });
+        // 12/05 실사용 점검 C: 대표님 큰 카드에 '몇 시에 나가야 하는지' — 집에서 출근 출발 시각
+        items.push({ at: U.addMin(startAt, -commute), kind: 'commute', icon: '🚗', title: '출근 출발', detail: `출근 ${U.durLabel(commute)}` });
       }
 
       if (pickupOnly && mode !== 'none') {

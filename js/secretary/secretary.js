@@ -637,14 +637,16 @@ const Sec = {
         ${target.id ? (s.series ? `<label class="full check"><input type="checkbox" name="applySeries"> 이후 반복 일정 ${Store.list().filter(x => x.series === s.series && x.date > s.date && x.status !== 'cancelled').length}건에도 시간 · 장소 · 브리핑을 똑같이 바꾸기</label>` : '')
           : `<div class="full rep-row"><label>반복<select name="repeat"><option value="">안 함</option><option value="weekly">매주</option><option value="weekdays">평일 매일</option><option value="biweekly">격주</option><option value="monthly">매월 같은 날</option></select></label>
              <label>횟수<select name="repeatN">${[4, 8, 12, 26].map(n => `<option value="${n}" ${n === 8 ? 'selected' : ''}>${n}번</option>`).join('')}</select></label><p class="rep-txt" id="repTxt"></p></div>`}
-        <label class="full">장소<input name="location" value="${U.esc(s.location || '')}" placeholder="예: 한빛전자 삼성동 사옥"></label>
+        <label class="full">장소<input name="location" value="${U.esc(s.location || '')}" placeholder="이름을 치면 검색돼요 (예: 한빛전자 삼성동 사옥)" autocomplete="off"></label>
+        <div class="full ac-list" id="locSug" hidden></div>
         <div class="full place-rec" id="placeRec"></div>
         <fieldset class="full move" id="moveBox"><legend>이동</legend>
-          <label>출발지<input name="origin" value="${U.esc(s.origin || '')}" placeholder="앞 일정 장소 · 그날 첫 일정이면 자택" list="originList"></label>
+          <label>출발지<input name="origin" value="${U.esc(s.origin || '')}" placeholder="앞 일정 장소 · 그날 첫 일정이면 자택" list="originList" autocomplete="off"></label>
           <label>이동수단<select name="mode">${opt(Backtime.MODES, s.mode)}</select></label>
           <label class="mv"><span id="travelLbl">이동 시간 (분)</span><input name="travelMin" type="number" min="0" max="600" value="${Number(s.travelMin || 0)}"></label>
           <label class="mv">여유 (분)<input name="bufferMin" type="number" min="0" max="120" value="${Number(s.bufferMin ?? 10)}"></label>
-          <p class="hint">이동 시간은 지금은 직접 넣어요. 같은 길을 3번 넘게 다녀오면, 실제로 걸린 시간을 배워서 여기 알려 드려요.</p>
+          <div class="ac-list full-row" id="orgSug" hidden></div>
+          <p class="auto-hint" id="autoHint">장소 · 출발지를 검색해서 고르면 그날 교통으로 이동 시간을 자동으로 넣어요. 직접 고쳐도 돼요.</p>
           <p class="learn-hint" id="learnHint"></p>
           <p class="learn-hint late" id="lateHint" hidden></p>
         </fieldset>
@@ -708,6 +710,7 @@ const Sec = {
     f.elements.origin.addEventListener('change', () => { if (this.originMoved(this.fromForm(f))) { f.elements.travelMin.focus(); f.elements.travelMin.select(); } });
     f.addEventListener('change', () => this.syncForm(f, back));
     f.addEventListener('submit', async e => { e.preventDefault(); if (await this.save(f)) { this.dirty = false; this.edit = null; back.remove(); } });
+    this.wirePlaces(f, back);
     // 배운 이동 시간 적용 · 추천 장소 고르기
     back.addEventListener('click', e => {
       const ap = e.target.closest('[data-applymin]');
@@ -864,6 +867,12 @@ const Sec = {
     const moved = !before || before.date !== s.date || before.start !== s.start || before.end !== s.end;
     const clash = !opts.busy && moved ? Backtime.busyClash(Store.list(), s) : null;
     if (clash) return this.busyAsk(f, s, clash, opts);
+    // 다른 일정과 겹치거나 이동 시간이 모자라면 저장 전에 한 번 더 묻기 (12/05 실사용 점검 1번)
+    // — 빨간 글만 보고 그냥 보내면 기사님 배차표의 대기 장소 · 시각까지 틀어져요 (골프장에 계신데 '자택 대기')
+    if (moved && !opts.busy && !opts.overlapOk) {
+      const hard = this.hardConflicts(s);
+      if (hard.length && !confirm(`${hard.slice(0, 2).map(w => '· ' + w.msg).join('\n')}\n\n그래도 ${before ? '저장' : '등록'}할까요?\n(기사님 배차표의 대기 장소 · 시각도 이 일정 기준으로 바뀌어요)`)) return false;
+    }
     const rep = f.elements.repeat && f.elements.repeat.value;
     try {
       if (!s.id && rep) {
@@ -956,6 +965,93 @@ const Sec = {
       document.body.appendChild(back);
       back.querySelector('[data-busy="ask"]').focus();
     });
+  },
+
+  /** 장소 · 출발지 검색 + 이동 시간 자동 계산 (12/05 실사용 점검 A)
+   *  - 검색해서 고른 장소만 좌표를 써요 (이름만 친 장소는 엉뚱한 곳일 수 있어 자동 계산 안 함)
+   *  - 직접 이동 시간을 고치면 그 값을 그대로 둬요 ([자동으로 다시]로 되돌림) */
+  wirePlaces(f, back) {
+    if (typeof RouteAPI === 'undefined' || !f.elements.location) return;
+    const hintEl = back.querySelector('#autoHint');
+    const hint = html => { if (hintEl) hintEl.innerHTML = html; };
+    const CAR = ['driver', 'car', 'taxi'];
+    let seqAuto = 0;
+    const auto = async (force) => {
+      const s = this.fromForm(f);
+      if (!CAR.includes(s.mode) || !s.location || !s.date || !s.start) return;
+      if (f.dataset.manualTravel && !force) return;
+      const fromName = this.originOf(s) || Backtime.HOME;
+      const to = RouteAPI.known(s.location), from = RouteAPI.known(fromName);
+      if (!to) return hint(`장소를 검색해서 고르면 이동 시간을 자동으로 넣어요.`);
+      if (!from) return hint(fromName === Backtime.HOME
+        ? `자택 주소를 아직 몰라요 — 출발지 칸에서 자택 주소를 검색해 고른 뒤 <b>[자택으로 기억]</b>을 눌러 주세요.`
+        : `출발지(${U.esc(fromName)})를 검색해서 고르면 이동 시간을 자동으로 넣어요.`);
+      const my = ++seqAuto;
+      hint('이동 시간 계산 중…');
+      const arrive = U.addMin(U.at(s.date, s.start), -(Number(s.bufferMin) || 0));
+      const r = await RouteAPI.driveMin(from, to, arrive);
+      if (my !== seqAuto) return;
+      if (!r) return hint('이동 시간을 자동으로 못 구했어요 (인터넷 확인). 직접 넣어 주세요.');
+      f.elements.travelMin.value = r.min;
+      delete f.dataset.manualTravel;
+      hint(`<b class="ok">✓ 자동 계산</b> ${U.esc(from.name)} → ${U.esc(to.name)} · ${r.basis === 'predict' ? `${this.dateShort(s.date)} ${U.hm(arrive)} 도착 기준 교통 예측` : r.basis === 'same' ? '같은 장소' : '지금 교통 기준'} <b>${r.min}분</b>`);
+      this.dirty = true; this.syncForm(f, back);
+    };
+    const suggest = (input, box, onPick) => {
+      if (!input || !box) return;
+      let t = null, seq = 0;
+      input.addEventListener('input', e => {
+        if (!e.isTrusted) return;
+        clearTimeout(t);
+        const q = input.value.trim();
+        if (q.length < 2) { box.hidden = true; return; }
+        t = setTimeout(async () => {
+          const my = ++seq;
+          const r = await RouteAPI.search(q);
+          if (my !== seq || input.value.trim() !== q) return;
+          box._r = r || [];
+          box.innerHTML = r === null ? '<p class="ac-none">장소 검색이 잠시 안 돼요. 이름만 적어도 저장돼요.</p>'
+            : r.length ? r.map((p, i) => `<button type="button" data-ac="${i}"><b>${U.esc(p.name)}</b><small>${U.esc(p.addr)}</small></button>`).join('') : '<p class="ac-none">찾는 장소가 없어요. 이름만 적어도 저장돼요.</p>';
+          box.hidden = false;
+        }, 300);
+      });
+      input.addEventListener('blur', () => setTimeout(() => { box.hidden = true; }, 200));
+      box.addEventListener('mousedown', e => e.preventDefault());   // 고르기 전에 칸이 닫히지 않게
+      box.addEventListener('click', e => {
+        const b = e.target.closest('[data-ac]'); if (!b) return;
+        const p = box._r[+b.dataset.ac]; if (!p) return;
+        input.value = p.name; input.dataset.touched = '1';
+        RouteAPI.remember(p.name, p);
+        box.hidden = true;
+        onPick(p);
+      });
+    };
+    suggest(f.elements.location, back.querySelector('#locSug'), () => { this.dirty = true; this.syncForm(f, back); auto(); });
+    suggest(f.elements.origin, back.querySelector('#orgSug'), p => {
+      this.dirty = true; this.syncForm(f, back);
+      auto().then(() => { if (hintEl && !RouteAPI.known(Backtime.HOME)) hintEl.insertAdjacentHTML('beforeend', ` <button type="button" class="btn sm" data-homeset="${U.esc(p.name)}">여기가 자택이면 기억하기</button>`); });
+    });
+    f.elements.travelMin.addEventListener('input', e => {
+      if (!e.isTrusted) return;
+      f.dataset.manualTravel = '1';
+      hint(`직접 넣은 이동 시간으로 계산해요. <button type="button" class="btn sm" data-autotravel>자동으로 다시</button>`);
+    });
+    f.addEventListener('change', e => { if (['date', 'start', 'mode', 'bufferMin', 'location', 'origin'].includes(e.target.name)) auto(); });
+    back.addEventListener('click', e => {
+      if (e.target.closest('[data-autotravel]')) { delete f.dataset.manualTravel; auto(true); }
+      const hs = e.target.closest('[data-homeset]');
+      if (hs) {
+        const p = RouteAPI.known(hs.dataset.homeset);
+        if (p) { RouteAPI.remember(Backtime.HOME, { ...p, name: Backtime.HOME + ' (' + p.name + ')' }); f.elements.origin.value = Backtime.HOME; U.toast('자택 주소를 기억했어요. 다음부터 자택 출발도 자동 계산돼요'); auto(true); }
+      }
+    });
+  },
+
+  /** 저장하려는 일정이 다른 일정과 겹치거나 이동 시간이 모자란 경고들 (대표 개인 일정끼리는 빼요 — busyAsk 가 따로 물어요) */
+  hardConflicts(s) {
+    const all = [...Store.list().filter(x => x.id !== s.id), s];
+    return [...Backtime.conflictsOn(all, s.date), ...Backtime.conflictsOn(all, U.addDays(s.date, 1))]
+      .filter(w => (w.a === s || w.b === s) && !(w.a.masked || w.b.masked) && w.msg);
   },
 
   /** 창을 하나씩 차례로 (앞 창을 닫으면 다음 창) */
