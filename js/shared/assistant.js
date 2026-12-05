@@ -112,8 +112,13 @@
       // '다음 미팅 · 다음 일정'이면 지금 진행 중인 일정은 빼고 아직 시작 안 한 일정에서 ('다음 주 · 다음 달'은 날짜 말)
       if (this.saysNext(t)) list = list.filter(s => U.at(s.date, s.start) > now);
       const future = list.filter(s => U.at(s.date, s.end || s.start) > now);
-      const words = t.replace(/[,.?!]/g, ' ').split(/\s+/).filter(w => w.length >= 2);
-      const byTitle = future.filter(s => words.some(w => s.title && s.title.includes(w.replace(/(을|를|은|는|이|가|도|만)$/, ''))));
+      // 2026-12-04 점검: 'LG 미팅 취소해 줘'가 진행 중인 '삼성 미팅'을 취소함
+      //   '미팅'처럼 흔한 말이 모든 미팅에 맞아서 가장 이른 일정이 뽑혔어요.
+      //   → 'LG'·'투자사' 같은 이름이 맞는 일정을 먼저 고르고, 말한 이름의 일정이 없으면 다른 일정을 고르지 않아요.
+      const m = this.match(t, future);
+      if (m.best.length) return this.soonest(m.best, now);
+      if (m.missing) return null;
+      const byTitle = future.filter(s => m.words.some(w => s.title && s.title.includes(w)));
       if (byTitle.length) return this.soonest(byTitle, now);
       for (const [re, cat] of CAT_WORDS) if (re.test(t)) {
         const byCat = future.filter(s => s.category === cat);
@@ -126,10 +131,56 @@
     /** 제목·분류 단어로 맞는 일정이 있는지 (취소처럼 조심할 때 '다음 일정'으로 넘어가지 않게) */
     named(t, list, now) {
       const future = list.filter(s => U.at(s.date, s.end || s.start) > now);
-      const words = t.replace(/[,.?!]/g, ' ').split(/\s+/).filter(w => w.length >= 2);
-      if (future.some(s => s.title && words.some(w => s.title.includes(w.replace(/(을|를|은|는|이|가|도|만)$/, ''))))) return true;
+      const m = this.match(t, future);
+      if (m.best.length) return true;
+      if (m.missing) return false;
+      if (future.some(s => s.title && m.words.some(w => s.title.includes(w)))) return true;
       return CAT_WORDS.some(([re, cat]) => re.test(t) && future.some(s => s.category === cat));
     },
+
+    /** 말을 낱말로 (조사 떼기) — '점심을' → '점심', 'LG미팅에' → 'LG미팅' */
+    words(t) {
+      return t.replace(/[,.?!'"‘’“”]/g, ' ').split(/\s+/)
+        .map(w => { const b = w.replace(/(에서|에게|이랑|하고|으로|을|를|은|는|이|가|도|만|에|로|랑)$/, '').replace(/님$/, ''); return b.length >= 2 ? b : w; })
+        .filter(w => w.length >= 2);
+    },
+    /** '미팅 · 점심 · 골프'처럼 여러 일정에 두루 맞는 흔한 말 */
+    generic(w) { return /^(일정|약속|스케줄)$/.test(w) || CAT_WORDS.some(([re]) => { const m = w.match(re); return m && m[0] === w; }); },
+    /** 날짜·시각·순서 말 (이름이 아님) */
+    stopWord(w) { return /\d/.test(w) || /^(오늘|내일|모레|다음|다다음|담주|이번|지난|아까|오전|오후|아침|낮|밤|새벽|[일월화수목금토]요일|첫|마지막|그|저|이)$/.test(w); },
+
+    /** 일정 이름 맞추기
+        best: 'LG' 같은 이름이 가장 많이 맞는 일정들 · missing: '○○ 미팅'처럼 말한 이름인데 맞는 일정이 없음 · words: 낱말 */
+    match(t, list) {
+      const words = this.words(t);
+      const names = words.filter(w => !this.generic(w) && !this.stopWord(w));
+      // 제목 · 만날 분 · 장소에서 찾아요 ('정민호 부사장님 미팅' → 만날 분이 정민호 부사장인 미팅)
+      const text = s => [s.title, s.briefing && s.briefing.who, s.location].filter(Boolean).join(' ');
+      const tokens = s => text(s).split(/\s+/).filter(x => x.length >= 2 && !this.generic(x));
+      // 그 말이 들어 있거나, 'LG전자'처럼 일정 낱말('LG')로 시작하는 말이면 맞음
+      const hit = (s, w) => !!s.title && (text(s).includes(w) || tokens(s).some(x => w.startsWith(x)));
+      let best = [], top = 0;
+      for (const s of list) {
+        const score = names.filter(w => hit(s, w)).length;
+        if (score > top) { top = score; best = [s]; } else if (score && score === top) best.push(s);
+      }
+      // '○○ 미팅' · '○○미팅'에서 ○○ = 대표님이 말한 일정 이름
+      const asked = [];
+      words.forEach((w, i) => {
+        if (this.generic(w) || this.stopWord(w)) return;
+        if (i + 1 < words.length && this.generic(words[i + 1])) asked.push(w);
+        else { const g = w.match(/^(.{2,}?)(미팅|회의|점심|저녁|식사|골프|라운딩|면담|출장|행사)$/); if (g && !this.stopWord(g[1])) asked.push(g[1]); }
+      });
+      const missing = !best.length && asked.find(w => !list.some(s => hit(s, w))) || '';
+      return { best, missing, words };
+    },
+    /** 말한 이름의 일정이 없을 때 그 이름 ('' 이면 없음) — pick 과 같은 범위에서 */
+    missingName(t, list, now, ymd) {
+      if (ymd) list = list.filter(s => s.date === ymd);
+      if (this.saysNext(t)) list = list.filter(s => U.at(s.date, s.start) > now);
+      return this.match(t, list.filter(s => U.at(s.date, s.end || s.start) > now)).missing;
+    },
+    notFound(name, ymd, now) { return { kind: 'answer', say: `${ymd ? `${this.relDay(ymd, now)} 일정에서 ` : ''}'${name}' 일정을 찾지 못했어요. 일정 이름을 다시 말씀해 주세요.` }; },
     soonest(arr, now) {
       const key = s => s.date + ' ' + s.start;
       const ahead = arr.filter(s => U.at(s.date, s.end || s.start) > now).sort((a, b) => key(a).localeCompare(key(b)));
@@ -209,6 +260,9 @@
     // ───────── 지연: "길 막혀서 15분 늦어" ─────────
     delay(t, list, now, ctx) {
       // 개인 일정은 비서·상대방에게 알릴 일이 아님. 이미 시작한 사내 회의 · 이미 도착한 일정에는 늦을 수 없으니 그다음 일정
+      // 'LG 미팅에 늦어'인데 LG 미팅이 없으면 다른 일정으로 알리지 않고 되묻기
+      const miss = this.missingName(t, list, now, null);
+      if (miss) return this.notFound(miss, null, now);
       const named = this.named(t, list, now) ? this.pick(t, list.filter(x => !this.isPrivate(x)), now, null) : null;
       const s = named || this.nextToReach(list, now);
       if (!s) return { kind: 'answer', say: '지금 늦을 일정이 없어요.' };
@@ -231,6 +285,8 @@
     // ───────── 변경: "점심 30분 미뤄 줘" · "투자사 점심 1시로 옮겨 줘" ─────────
     move(t, list, now, ymd) {
       const s = this.pick(t, list, now, ymd);
+      const miss = !s && this.missingName(t, list, now, ymd);
+      if (miss) return this.notFound(miss, ymd, now);
       if (!s) return { kind: 'answer', say: '바꿀 일정을 찾지 못했어요. 일정 이름을 같이 말씀해 주세요.' };
       if (s.masked) return { kind: 'answer', say: '그 일정은 바꿀 수 없어요.' };
       if (/장소|식당|가게|곳/.test(t) && !this.minutes(t) && !this.time(t)) return this.place(t, s);
@@ -351,10 +407,19 @@
           notify: shared.length ? { body: `대표님이 ${rel} 일정 ${shared.length}건을 취소했어요: ${shared.map(s => this.label(s)).join(', ')}. 상대방께 연락 부탁해요.`, ref: shared[0].id } : null,
         };
       }
+      // 말한 이름('LG 미팅')의 일정이 없으면 다른 미팅을 고르지 않고 되묻기
+      const miss = this.missingName(t, list, now, ymd);
+      if (miss) return this.notFound(miss, ymd, now);
       // 이름·분류를 말하지 않았고 날짜도 없으면, 엉뚱한 일정을 고르지 않게 되묻기
       if (!ymd && !this.named(t, list, now)) return { kind: 'answer', say: '어떤 일정을 취소할까요? 일정 이름이나 날짜를 같이 말씀해 주세요.' };
       const s = this.pick(t, list, now, ymd);
       if (!s || s.masked) return { kind: 'answer', say: ymd ? `${rel}은 취소할 일정을 찾지 못했어요.` : '취소할 일정을 찾지 못했어요.' };
+      // 이름 없이 '미팅 취소해 줘'인데 미팅이 여러 개면, 가장 이른(진행 중일 수 있는) 미팅을 고르지 않고 되묻기
+      const scope = list.filter(x => (!ymd || x.date === ymd) && !x.masked && U.at(x.date, x.end || x.start) > now);
+      if (!this.match(t, scope).best.length) {
+        const same = scope.filter(x => x.category === s.category);
+        if (same.length > 1) return { kind: 'answer', say: `어느 일정을 취소할까요? ${same.sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start)).slice(0, 3).map(x => `'${this.label(x)}'`).join(', ')} 중에서 이름을 같이 말씀해 주세요.` };
+      }
       const priv = this.isPrivate(s);
       return {
         kind: 'action',
