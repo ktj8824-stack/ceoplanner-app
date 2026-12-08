@@ -974,6 +974,7 @@ const App = {
       if (this.native() === 'ios') window.webkit.messageHandlers.ceoAlarms.postMessage(json);
       else window.CEOAndroid.setAlarms(json);
     } catch (e) { console.warn('알림 예약 실패', e); }
+    if (window.CarAuto) CarAuto.push();   // 차에 타면 자동 길안내 구간도 함께
   },
 
   scheduleAlerts() {

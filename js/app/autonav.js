@@ -36,6 +36,7 @@ const AutoNav = {
       document.addEventListener('visibilitychange', () => { if (document.hidden) this.keepNotice(); });
       window.addEventListener('pagehide', () => this.keepNotice());
     }
+    if (window.CarAuto) CarAuto.push();   // 안드로이드 앱: 폰에 오늘 자가용 구간 넘김
     if (this._consumeFlag() || window.__ceopGoNext) { window.__ceopGoNext = false; setTimeout(() => this.start(), 300); }
   },
 
@@ -185,8 +186,26 @@ const AutoNav = {
     else prompt('아래 링크를 복사하세요', link);
   },
 
+  /** 안드로이드 앱: 폰이 차 연결을 직접 알아챔 → 폰에 넘길 자가용 구간 (오늘~모레, 기사 차량·해외 출발 제외) */
+  carLegs(now = new Date()) {
+    if (typeof App === 'undefined' || !App.dayPlan || !App._booted) return [];
+    const out = [], t = now.getTime();
+    for (const ymd of [U.today(), U.addDays(U.today(), 1), U.addDays(U.today(), 2)]) {
+      for (const { s, p } of App.dayPlan(ymd)) {
+        const car = s.mode === 'car' || (Backtime.isTrip(s.mode) && s.trip && s.trip.accessMode === 'car');
+        const place = this.dest(s);
+        if (!car || !place || !p.leaveAt || !p.startAt || p.departAbroad || this.byDriver(s)) continue;
+        const due = p.startAt.getTime(), until = due + this.LATE_MIN * 60000;
+        if (until <= t) continue;
+        out.push({ id: s.id, dep: p.leaveAt.getTime(), until, due, title: s.title || '일정', place, trip: Backtime.isTrip(s.mode), ...CarAuto.urlsByName(place) });
+      }
+    }
+    return out;
+  },
+
   /** 내 정보 > 차에 타면 자동 길안내 */
   openGuide() {
+    if (window.CarAuto && CarAuto.isAndroidApp()) return CarAuto.sheet(false);   // 안드로이드 앱: 설정 없이 스위치 하나
     const isAndroid = /Android/i.test(navigator.userAgent);
     const pref = this.pref();
     const opt = (v, label) => `<button type="button" aria-pressed="${pref === v}" onclick="AutoNav.setPref('${v}', this)">${label}</button>`;
@@ -244,6 +263,7 @@ const AutoNav = {
 
   /** 홈 홍보 줄: 한 번도 실행된 적 없고 ✕를 안 눌렀을 때만 */
   promoHtml() {
+    if (window.CarAuto && CarAuto.isAndroidApp()) return CarAuto.rowHtml();   // 안드로이드 앱: 홍보 줄 대신 켬/끔 스위치 줄 (항상)
     try { if (localStorage.getItem('ceop_autonav_used') || localStorage.getItem('ceop_autonav_promo_off')) return ''; } catch (e) { return ''; }
     const os = /Android/i.test(navigator.userAgent) ? 'android' : 'ios';
     return `<div class="anp" role="note">
@@ -273,3 +293,5 @@ const AutoNav = {
   },
 };
 window.AutoNav = AutoNav;
+if (window.CarAuto) CarAuto.setup({ name: 'CEO플래너', key: 'ceop', bridge: () => window.CEOAndroid, legs: now => AutoNav.carLegs(now),
+  pref: () => AutoNav.pref(), setPref: v => AutoNav.setPref(v), toast: m => U.toast(m) });
